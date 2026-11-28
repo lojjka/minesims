@@ -18,7 +18,6 @@ public final class SimHud {
     public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
         if (!ClientSim.created) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui) return;
         Font font = mc.font;
 
         boolean town = ClientSim.title >= 0;

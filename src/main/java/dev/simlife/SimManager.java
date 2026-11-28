@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelResource;
@@ -549,7 +549,7 @@ public final class SimManager {
         if (!sl.isBrightOutside()) return;
         BlockPos home = new BlockPos(d.homeX, d.homeY, d.homeZ);
         Random r = new Random();
-        for (var v : sl.getEntities(EntityType.VILLAGER,
+        for (var v : sl.getEntities(EntityTypes.VILLAGER,
                 e -> e.hasCustomName() && e.blockPosition().distSqr(home) < 90.0 * 90.0)) {
             if (v.isSleeping() || r.nextInt(3) != 0) continue;
             int tx, tz;

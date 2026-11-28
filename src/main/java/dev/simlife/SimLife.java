@@ -17,7 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -87,7 +87,7 @@ public class SimLife implements ModInitializer {
             if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
             SimData d = SimManager.get(sp.getUUID());
             if (!d.created) return InteractionResult.PASS;
-            if (entity.getType() == EntityType.VILLAGER || entity.getType() == EntityType.WANDERING_TRADER) {
+            if (entity.getType() == EntityTypes.VILLAGER || entity.getType() == EntityTypes.WANDERING_TRADER) {
                 SimManager.openDialogue(sp, d, entity);
                 return InteractionResult.SUCCESS;
             }

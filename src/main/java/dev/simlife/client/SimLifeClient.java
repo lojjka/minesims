@@ -16,13 +16,13 @@ public class SimLifeClient implements ClientModInitializer {
                 (payload, ctx) -> ClientSim.apply(payload));
 
         ClientPlayNetworking.registerGlobalReceiver(Net.OpenCreation.TYPE,
-                (payload, ctx) -> ctx.client().setScreen(new CreationScreen()));
+                (payload, ctx) -> ctx.client().gui.setScreen(new CreationScreen()));
 
         ClientPlayNetworking.registerGlobalReceiver(Net.OpenDialogue.TYPE,
-                (payload, ctx) -> ctx.client().setScreen(new DialogueScreen(payload)));
+                (payload, ctx) -> ctx.client().gui.setScreen(new DialogueScreen(payload)));
 
         ClientPlayNetworking.registerGlobalReceiver(Net.DialogueReply.TYPE, (payload, ctx) -> {
-            if (ctx.client().screen instanceof DialogueScreen ds && ds.entityId == payload.entityId()) {
+            if (ctx.client().gui.screen() instanceof DialogueScreen ds && ds.entityId == payload.entityId()) {
                 ds.onReply(payload);
             }
         });
