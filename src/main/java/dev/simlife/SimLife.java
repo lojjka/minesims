@@ -87,7 +87,8 @@ public class SimLife implements ModInitializer {
             if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
             SimData d = SimManager.get(sp.getUUID());
             if (!d.created) return InteractionResult.PASS;
-            if (entity.getType() == EntityTypes.VILLAGER || entity.getType() == EntityTypes.WANDERING_TRADER) {
+            if (entity.getType() == EntityTypes.MANNEQUIN || entity.getType() == EntityTypes.VILLAGER
+                    || entity.getType() == EntityTypes.WANDERING_TRADER) {
                 SimManager.openDialogue(sp, d, entity);
                 return InteractionResult.SUCCESS;
             }

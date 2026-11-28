@@ -113,5 +113,14 @@
   "message.simlife.hall_built": "Ратуша построена! Позвоните в её колокол, чтобы собрать налоги (или /sim tax).",
   "message.simlife.tax_empty": "Казна пуста.",
   "message.simlife.tax_collected": "Вы собрали налогов: %s изумрудов.",
-  "message.simlife.taxrate_set": "Налог установлен: %s из 3. Чем выше налог, тем больше изумрудов, но город растёт медленнее."
+  "message.simlife.taxrate_set": "Налог установлен: %s из 3. Чем выше налог, тем больше изумрудов, но город растёт медленнее.",
+  "profession.simlife.farmer": "Фермер",
+  "profession.simlife.librarian": "Библиотекарь",
+  "profession.simlife.cartographer": "Картограф",
+  "profession.simlife.fisherman": "Рыбак",
+  "profession.simlife.shepherd": "Пастух",
+  "profession.simlife.mason": "Каменщик",
+  "profession.simlife.cleric": "Священник",
+  "profession.simlife.fletcher": "Лучник",
+  "profession.simlife.clerk": "Секретарь города"
 }

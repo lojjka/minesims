@@ -36,6 +36,13 @@ public class SimData {
     public java.util.List<int[]> spots = new java.util.ArrayList<>();   // центры участков (куда ходят жители)
     public transient int taxTimer, moveTimer;
 
+    /** Жители-«игроки» (манекены): UUID и точка у их двери. */
+    public static class Citizen {
+        public String uuid;
+        public int hx, hz;
+    }
+    public java.util.List<Citizen> citizens = new java.util.ArrayList<>();
+
     /** Отношения с NPC: UUID жителя -> от -100 до 100. */
     public Map<String, Integer> relations = new HashMap<>();
 

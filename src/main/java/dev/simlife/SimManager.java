@@ -11,7 +11,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.block.JukeboxBlock;
@@ -100,6 +102,7 @@ public final class SimManager {
     // -------------------------------------------------------------------- тик
 
     public static void tick(MinecraftServer server) {
+        tickWalkers(server);
         if (server.getTickCount() % 10 == 0) processClaims(server);
         if (server.getTickCount() % 20 != 0) return;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) tickPlayer(server, p);
@@ -383,7 +386,7 @@ public final class SimManager {
     public static void resetHome(ServerPlayer p) {
         SimData d = get(p.getUUID());
         d.hasHome = false; d.townName = ""; d.townLot = 0; d.townBuildings = 0; d.townTimer = 0;
-        d.hasHall = false; d.hallFailed = false; d.hallTry = 0; d.spots.clear(); d.titleSeen = -1;
+        d.hasHall = false; d.hallFailed = false; d.hallTry = 0; d.spots.clear(); d.citizens.clear(); d.titleSeen = -1;
         save();
     }
 
@@ -394,8 +397,11 @@ public final class SimManager {
     /** Дом = замкнутое помещение без выхода к небу, 8..700 клеток, с кроватью. */
     private static boolean validHouse(Level level, BlockPos sign) {
         for (Direction dir : Direction.values()) {
-            BlockPos start = sign.relative(dir);
-            if (passable(level, start) && flood(level, start)) return true;
+            // табличка внутри — клетка рядом; табличка снаружи у стены — клетка за стеной (1–3 блока)
+            for (int k = 1; k <= 3; k++) {
+                BlockPos start = sign.relative(dir, k);
+                if (passable(level, start) && flood(level, start)) return true;
+            }
         }
         return false;
     }
@@ -431,6 +437,7 @@ public final class SimManager {
 
     private static final String[] BEDS = {"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"};
     private static final String[] JOBS = {"farmer", "librarian", "cartographer", "fisherman", "shepherd", "mason", "cleric", "fletcher"};
+    private static final String[] SKINS = {"ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri", "alex"};
     private static final String[] NAMES = {"Alice", "Bob", "Clara", "Dmitri", "Elena", "Felix", "Greta", "Hugo", "Irina", "Jonas",
             "Katya", "Leo", "Maria", "Nikolai", "Olga", "Pavel", "Rosa", "Sergei", "Tanya", "Viktor", "Wendy", "Yuri", "Zoe", "Anton"};
 
@@ -543,26 +550,62 @@ public final class SimManager {
         }
     }
 
-    /** Днём жители выходят по делам: на площадь у ратуши и в гости к соседям (по дорожкам). */
+    /** Цели прогулок: UUID жителя -> {x, z}. Шаги делает tickWalkers каждый тик. */
+    private static final Map<UUID, double[]> WALK = new HashMap<>();
+
+    /** Раз в несколько секунд жители выбирают, куда идти: днём — на площадь, в гости или домой, ночью — домой. */
     private static void moveCitizens(Level level, SimData d) {
-        if (!d.hasHome || d.spots.isEmpty() || !(level instanceof ServerLevel sl)) return;
-        if (!sl.isBrightOutside()) return;
-        BlockPos home = new BlockPos(d.homeX, d.homeY, d.homeZ);
+        if (!d.hasHome || d.citizens.isEmpty() || !(level instanceof ServerLevel sl)) return;
+        boolean day = sl.isBrightOutside();
         Random r = new Random();
-        for (var v : sl.getEntities(EntityTypes.VILLAGER,
-                e -> e.hasCustomName() && e.blockPosition().distSqr(home) < 90.0 * 90.0)) {
-            if (v.isSleeping() || r.nextInt(3) != 0) continue;
-            int tx, tz;
-            if (d.hasHall && r.nextInt(3) == 0) {
-                tx = d.hallFX + r.nextInt(5) - 2;
-                tz = d.hallFZ + r.nextInt(5) - 2;
-            } else {
-                int[] s = d.spots.get(r.nextInt(d.spots.size()));
-                tx = s[0] + (r.nextBoolean() ? 4 : -4);
-                tz = s[1] + r.nextInt(9) - 4;
+        for (SimData.Citizen c : d.citizens) {
+            UUID id = UUID.fromString(c.uuid);
+            if (WALK.containsKey(id) || r.nextInt(3) != 0) continue;
+            int tx = c.hx, tz = c.hz;
+            if (day) {
+                int roll = r.nextInt(3);
+                if (roll == 0 && d.hasHall) {
+                    tx = d.hallFX + r.nextInt(5) - 2;
+                    tz = d.hallFZ + r.nextInt(5) - 2;
+                } else if (roll == 1 && !d.spots.isEmpty()) {
+                    int[] s = d.spots.get(r.nextInt(d.spots.size()));
+                    tx = s[0] + (r.nextBoolean() ? 4 : -4);
+                    tz = s[1] + r.nextInt(9) - 4;
+                }
             }
-            if (!level.hasChunkAt(new BlockPos(tx, d.homeY, tz))) continue;
-            v.getNavigation().moveTo(tx + 0.5, h(level, tx, tz), tz + 0.5, 0.6);
+            WALK.put(id, new double[]{tx + 0.5, tz + 0.5});
+        }
+    }
+
+    /** Двигаем манекенов к цели маленькими шагами по земле. Упёрлись в стену или обрыв — останавливаемся. */
+    private static void tickWalkers(MinecraftServer server) {
+        if (WALK.isEmpty()) return;
+        ServerLevel sl = server.overworld();
+        Iterator<Map.Entry<UUID, double[]>> it = WALK.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, double[]> e = it.next();
+            Entity m = sl.getEntity(e.getKey());
+            if (m == null || !m.isAlive()) { it.remove(); continue; }
+            double dx = e.getValue()[0] - m.getX();
+            double dz = e.getValue()[1] - m.getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 0.25) { it.remove(); continue; }
+            double step = Math.min(0.14, dist);
+            double nx = m.getX() + dx / dist * step;
+            double nz = m.getZ() + dz / dist * step;
+            int bx = Mth.floor(nx), bz = Mth.floor(nz);
+            if (!sl.hasChunkAt(new BlockPos(bx, (int) m.getY(), bz))) { it.remove(); continue; }
+            int gy = h(sl, bx, bz);
+            if (Math.abs(gy - m.getY()) > 1.3
+                    || !passable(sl, new BlockPos(bx, gy, bz))
+                    || !passable(sl, new BlockPos(bx, gy + 1, bz))) { it.remove(); continue; }
+            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            m.setPos(nx, gy, nz);
+            m.setYRot(yaw);
+            if (m instanceof LivingEntity le) {
+                le.setYHeadRot(yaw);
+                le.setYBodyRot(yaw);
+            }
         }
     }
 
@@ -666,7 +709,13 @@ public final class SimManager {
 
         String name = NAMES[(d.townBuildings * 7 + d.townLot) % NAMES.length];
         String job = JOBS[(d.townBuildings + d.townLot) % JOBS.length];
-        summon(server, lx + ox, y, lz + oz, name, job);
+        String skin = SKINS[(d.townBuildings * 5 + d.townLot) % SKINS.length];
+        UUID cid = summonCitizen(server, lx + ox * 3, y, lz + oz * 3, name, job, skin);
+        SimData.Citizen cz = new SimData.Citizen();
+        cz.uuid = cid.toString();
+        cz.hx = lx + ox * 3;
+        cz.hz = lz + oz * 3;
+        d.citizens.add(cz);
         return 1;
     }
 
@@ -728,14 +777,20 @@ public final class SimManager {
         d.hallX = bx; d.hallY = y; d.hallZ = bz;
         d.hallFX = lx + ox * 5; d.hallFZ = lz + oz * 5;
 
-        summon(server, lx, y, lz, "Clerk", "librarian");
+        summonCitizen(server, lx, y, lz, "Clerk", "clerk", "steve");
         return 1;
     }
 
-    private static void summon(MinecraftServer server, int x, int y, int z, String name, String job) {
-        cmd(server, "summon minecraft:villager " + x + ".5 " + y + " " + z + ".5 "
-                + "{CustomName:\"" + name + "\",PersistenceRequired:1b,Xp:5,Tags:[\"simlife\"],"
-                + "VillagerData:{profession:\"minecraft:" + job + "\",level:2,type:\"minecraft:plains\"}}");
+    /** Житель-«игрок»: манекен с кожей, именем и подписью профессии. UUID задаём сами, чтобы потом им управлять. */
+    private static UUID summonCitizen(MinecraftServer server, int x, int y, int z, String name, String job, String skin) {
+        UUID id = UUID.randomUUID();
+        long m = id.getMostSignificantBits(), l = id.getLeastSignificantBits();
+        String uuidNbt = "[I;" + (int) (m >> 32) + "," + (int) m + "," + (int) (l >> 32) + "," + (int) l + "]";
+        cmd(server, "summon minecraft:mannequin " + x + ".5 " + y + " " + z + ".5 {UUID:" + uuidNbt
+                + ",CustomName:\"" + name + "\",CustomNameVisible:1b,Invulnerable:1b,immovable:1b,Tags:[\"simlife\"],"
+                + "description:{translate:\"profession.simlife." + job + "\",color:\"gray\"},"
+                + "profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/" + skin + "\"}}");
+        return id;
     }
 
     private static void pathAt(Level level, int x, int z, int base) {
