@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "simlife",
+  "version": "${version}",
+  "name": "SimLife",
+  "description": "Жизнь как в The Sims: создание персонажа, потребности, настроение и разговоры с жителями.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.simlife.SimLife"],
+    "client": ["dev.simlife.client.SimLifeClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.2",
+    "minecraft": "*",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
