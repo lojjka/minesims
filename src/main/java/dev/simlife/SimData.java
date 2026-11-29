@@ -9,6 +9,7 @@ public class SimData {
 
     public boolean created;
     public boolean outfitGiven;
+    public boolean toolGiven;
     public String name = "";
     public int color;
     public int aspiration;

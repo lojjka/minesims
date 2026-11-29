@@ -1,5 +1,6 @@
 package dev.simlife.client;
 
+import dev.simlife.Ids;
 import dev.simlife.Net;
 import dev.simlife.SimData;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -86,7 +87,7 @@ public class DialogueScreen extends Screen {
 
         // Профессия, уровень и чем занят
         if (!job.isEmpty()) {
-            Component info = Component.translatable("profession.simlife." + job)
+            Component info = Ids.profession(job)
                     .append(" · ").append(Component.translatable("dialogue.simlife.level", level))
                     .append(" · ").append(Component.translatable("status.simlife." + (status.isEmpty() ? "idle" : status)));
             g.centeredText(font, info, cx, top + 48, 0xFFAAAAAA);

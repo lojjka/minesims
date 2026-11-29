@@ -164,5 +164,8 @@
   "message.simlife.place_fail.limit": "At most 4 construction sites at a time.",
   "message.simlife.place_fail.hall_exists": "You already have a town hall (or it is being built).",
   "message.simlife.autogrow_on": "Automatic town growth is ON.",
-  "message.simlife.autogrow_off": "Automatic town growth is OFF: build with the Build Tool."
+  "message.simlife.autogrow_off": "Automatic town growth is OFF: build with the Build Tool.",
+  "item.simlife.build_tool": "Build Tool",
+  "message.simlife.tool_given": "You received the Build Tool (compass). Right-click a block with it to open the build menu.",
+  "message.simlife.tool_recipe": "Craft the Build Tool: compass + gold ingot + book (shapeless). The recipe is unlocked and visible in the recipe book and in JEI/REI/EMI."
 }

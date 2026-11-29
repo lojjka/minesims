@@ -4,6 +4,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import dev.simlife.api.BuildingDef;
+import dev.simlife.api.ProfessionDef;
+import dev.simlife.api.SimLifeEvents;
+import dev.simlife.api.SimLifeRegistry;
+import dev.simlife.api.TownView;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -13,6 +18,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -132,12 +139,16 @@ public final class SimManager {
             }
             return;
         }
+        if (!d.toolGiven) {                                   // инструмент строителя — один раз каждому персонажу
+            d.toolGiven = true;
+            showToolRecipe(p);
+        }
         if (!p.isCreative() && !p.isSpectator() && p.isAlive()) simulate(server, p, d);
         if (p.isAlive()) {
             growTown(server, p, d);
             economy(d);
             tickSites(server, p, d);
-            if (!d.pending.isEmpty() && p.getMainHandItem().is(Items.COMPASS)) preview(server, p, d);
+            if (!d.pending.isEmpty() && isBuildTool(p.getMainHandItem())) preview(server, p, d);
             tickCitizens(server, p, d);
             checkTitle(p, d);
         }
@@ -246,7 +257,6 @@ public final class SimManager {
             MinecraftServer server = p.level().getServer();
             cmd(server, "give " + who + " minecraft:leather_chestplate[dyed_color=" + rgb + "] 1");
             cmd(server, "give " + who + " minecraft:leather_leggings[dyed_color=" + rgb + "] 1");
-            giveTool(p);
         }
         p.sendSystemMessage(Component.translatable("message.simlife.created", name).withStyle(ChatFormatting.GREEN));
         sync(p, d);
@@ -552,7 +562,7 @@ public final class SimManager {
                 if (d.taxRate >= 3) interval = interval * 3 / 2;         // высокие налоги тормозят рост
                 d.townTimer = interval;
                 p.sendSystemMessage(Component.translatable("message.simlife.town_built",
-                        Component.translatable("building.simlife." + type), d.townName, d.townBuildings)
+                        Ids.building(type), d.townName, d.townBuildings)
                         .withStyle(ChatFormatting.AQUA));
                 save();
                 return;
@@ -673,7 +683,7 @@ public final class SimManager {
             SimData.Site site = siteOf(d, c.uuid);
             if (site != null) {                              // назначен на стройку
                 STATUS.put(c.uuid, "building");
-                int half = site.type.equals("hall") ? 4 : 3;
+                int half = frontDist(site.type);
                 int fx = site.lx + site.ox * half, fz = site.lz + site.oz * half;
                 if (!walking && budget > 0 && dist2(ex, ez, fx + 0.5, fz + 0.5) > 9) {
                     walkTo(sl, e, fx, fz);
@@ -733,27 +743,59 @@ public final class SimManager {
             case "lumber" -> d.wood = Math.min(999, d.wood + Math.round(3 * f));
             case "mine" -> d.stone = Math.min(999, d.stone + Math.round(2 * f));
             case "farm" -> d.food = Math.min(999, d.food + Math.round(4 * f));
-            default -> { }                                   // строитель ускоряет стройку
+            default -> {                                     // строитель ускоряет стройку; чужие профессии — через API
+                ProfessionDef pd = SimLifeRegistry.profession(c.job);
+                if (pd != null) {
+                    try {
+                        pd.work().work(new TownImpl(p, d), c.level, f);
+                    } catch (Throwable t) {
+                        SimLife.LOGGER.error("SimLife API: ошибка в профессии {}", c.job, t);
+                    }
+                }
+            }
         }
         c.xp++;
         int lvl = Math.min(10, 1 + c.xp / 8);
         if (lvl > c.level) {
             c.level = lvl;
             p.sendSystemMessage(Component.translatable("message.simlife.citizen_level", c.name,
-                    Component.translatable("profession.simlife." + c.job), lvl).withStyle(ChatFormatting.GREEN));
+                    Ids.profession(c.job), lvl).withStyle(ChatFormatting.GREEN));
         }
     }
 
     private static void assignJob(MinecraftServer server, SimData.Citizen c, String job, int wx, int wz) {
         c.job = job; c.wx = wx; c.wz = wz; c.level = 1; c.xp = 0;
+        ProfessionDef pd = SimLifeRegistry.profession(job);
         String tool = switch (job) {
-            case "farm" -> "iron_hoe";
-            case "lumber" -> "iron_axe";
-            case "mine" -> "iron_pickaxe";
-            default -> "bricks";
+            case "farm" -> "minecraft:iron_hoe";
+            case "lumber" -> "minecraft:iron_axe";
+            case "mine" -> "minecraft:iron_pickaxe";
+            default -> pd != null && pd.tool() != null ? pd.tool() : "minecraft:bricks";
         };
-        cmd(server, "item replace entity " + c.uuid + " weapon.mainhand with minecraft:" + tool);
-        cmd(server, "data modify entity " + c.uuid + " description set value {translate:\"profession.simlife." + job + "\",color:\"gray\"}");
+        cmd(server, "item replace entity " + c.uuid + " weapon.mainhand with " + tool);
+        cmd(server, "data modify entity " + c.uuid + " description set value {translate:\"" + Ids.key("profession", job) + "\",color:\"gray\"}");
+    }
+
+    /** Доступ к городу для профессий из других модов. */
+    private static final class TownImpl implements TownView {
+        private final ServerPlayer owner;
+        private final SimData d;
+
+        TownImpl(ServerPlayer owner, SimData d) { this.owner = owner; this.d = d; }
+
+        private static int clamp(int v) { return Math.max(0, Math.min(999, v)); }
+
+        @Override public ServerPlayer owner() { return owner; }
+        @Override public int wood() { return d.wood; }
+        @Override public int stone() { return d.stone; }
+        @Override public int food() { return d.food; }
+        @Override public int treasury() { return d.treasury; }
+        @Override public int citizens() { return d.citizens.size(); }
+        @Override public int happiness() { return d.happiness; }
+        @Override public void addWood(int n) { d.wood = clamp(d.wood + n); }
+        @Override public void addStone(int n) { d.stone = clamp(d.stone + n); }
+        @Override public void addFood(int n) { d.food = clamp(d.food + n); }
+        @Override public void addTreasury(int n) { d.treasury = Math.max(0, Math.min(MAX_TREASURY, d.treasury + n)); }
     }
 
     // ------------------------------------------------------ поиск пути (A*)
@@ -870,21 +912,47 @@ public final class SimManager {
 
     // ============================================== СТРОИТЕЛЬСТВО В СТИЛЕ RTS
 
-    public static void giveTool(ServerPlayer p) {
-        cmd(p.level().getServer(), "give " + p.getUUID() + " minecraft:compass[custom_name={text:\"Build Tool\",color:\"gold\"}] 1");
+    /** Build Tool — компас с собственным названием (его даёт крафт simlife:build_tool). Обычный компас не считается. */
+    public static boolean isBuildTool(ItemStack stack) {
+        return stack.is(Items.COMPASS) && stack.has(DataComponents.CUSTOM_NAME);
+    }
+
+    public static void unlockToolRecipe(ServerPlayer p) {
+        cmd(p.level().getServer(), "recipe give " + p.getUUID() + " simlife:build_tool");
+    }
+
+    /** Инструмент не выдаётся, а крафтится: открываем рецепт в книге рецептов и напоминаем его. */
+    public static void showToolRecipe(ServerPlayer p) {
+        unlockToolRecipe(p);
+        p.sendSystemMessage(Component.translatable("message.simlife.tool_recipe").withStyle(ChatFormatting.YELLOW));
     }
 
     private static boolean knownType(String t) {
         for (String x : Blueprint.TYPES) if (x.equals(t)) return true;
-        return false;
+        return SimLifeRegistry.building(t) != null;
     }
+
+    /** Половина стороны основания: дом 2 (5x5), ратуша 3 (7x7), здания из модов — по их описанию. */
+    private static int halfOf(String type) {
+        if (type.equals("hall")) return 3;
+        if (type.indexOf(':') >= 0) {
+            BuildingDef def = SimLifeRegistry.building(type);
+            return def == null ? 2 : def.half();
+        }
+        return 2;
+    }
+
+    private static int frontDist(String type) { return halfOf(type) + 1; }     // клетка перед дверью
+    private static int padExt(String type) { return halfOf(type) + 2; }       // граница участка с дорожкой
 
     public static void openBuildMenu(ServerPlayer p) {
         StringBuilder sb = new StringBuilder();
-        for (String t : Blueprint.TYPES) {
+        List<String> all = new ArrayList<>(List.of(Blueprint.TYPES));
+        for (BuildingDef def : SimLifeRegistry.buildings()) all.add(def.id());
+        for (String t : all) {
             Blueprint bp = Blueprint.generate(t, 0, 0, 64, 0, 1, 0);
             if (sb.length() > 0) sb.append(';');
-            sb.append(t).append(':').append(bp.woodCost()).append(':').append(bp.stoneCost());
+            sb.append(t).append('|').append(bp.woodCost()).append('|').append(bp.stoneCost());
         }
         ServerPlayNetworking.send(p, new Net.OpenBuildMenu(sb.toString()));
     }
@@ -894,7 +962,7 @@ public final class SimManager {
         if (!d.created || !knownType(type)) return;
         d.pending = type;
         p.sendSystemMessage(Component.translatable("message.simlife.build_selected",
-                Component.translatable("building.simlife." + type)).withStyle(ChatFormatting.YELLOW));
+                Ids.building(type)).withStyle(ChatFormatting.YELLOW));
     }
 
     /** ПКМ по блоку с инструментом: меню / постановка здания; Shift+ПКМ — отмена. */
@@ -919,14 +987,13 @@ public final class SimManager {
 
     /** "" — можно строить, иначе ключ причины. */
     private static String validateSite(Level level, SimData d, String type, int lx, int lz) {
-        boolean hall = type.equals("hall");
         if (!d.hasHome) return "no_home";
         if (Math.max(Math.abs(d.homeX - lx), Math.abs(d.homeZ - lz)) > 100) return "too_far";
         if (Math.max(Math.abs(d.homeX - lx), Math.abs(d.homeZ - lz)) < 8) return "overlap";
-        int need = hall ? 10 : 8;
+        int need = 2 * padExt(type);
         for (int[] sp : d.spots)
             if (Math.max(Math.abs(sp[0] - lx), Math.abs(sp[1] - lz)) < need) return "overlap";
-        int chk = checkSite(level, d, lx, lz, hall ? 5 : 4, hall ? 4 : 3);
+        int chk = checkSite(level, d, lx, lz, padExt(type), padExt(type) - 1);
         if (chk == 0) return "unloaded";
         if (chk == 2) return "terrain";
         return "";
@@ -972,7 +1039,7 @@ public final class SimManager {
         d.sites.add(s);
         d.spots.add(new int[]{lx, lz});
         p.sendSystemMessage(Component.translatable("message.simlife.build_placed",
-                Component.translatable("building.simlife." + type)).withStyle(ChatFormatting.GREEN));
+                Ids.building(type)).withStyle(ChatFormatting.GREEN));
         save();
     }
 
@@ -984,9 +1051,8 @@ public final class SimManager {
         BlockPos bp = bhr.getBlockPos();
         int lx = bp.getX(), lz = bp.getZ();
         int y = h(level, lx, lz);
-        boolean hall = d.pending.equals("hall");
         boolean ok = validateSite(level, d, d.pending, lx, lz).isEmpty() && d.sites.size() < 4;
-        int half = hall ? 4 : 3;
+        int half = frontDist(d.pending);
         String particle = ok ? "minecraft:happy_villager" : "minecraft:angry_villager";
         String who = p.getUUID().toString();
         for (int i = -half; i <= half; i++) {
@@ -1057,7 +1123,7 @@ public final class SimManager {
                 SimData.Citizen c = citizenByUuid(d, s.worker);
                 Entity e = c == null ? null : sl.getEntity(UUID.fromString(c.uuid));
                 if (c == null || e == null) continue;
-                int half = s.type.equals("hall") ? 4 : 3;
+                int half = frontDist(s.type);
                 if (dist2(e.getX(), e.getZ(), s.lx + s.ox * half + 0.5, s.lz + s.oz * half + 0.5) > 25) continue;   // ещё идёт
                 if ("builder".equals(c.job)) {
                     rate = 6 + c.level;
@@ -1076,7 +1142,7 @@ public final class SimManager {
                 s.msgAt = System.currentTimeMillis();
                 p.sendSystemMessage(Component.translatable("message.simlife.need_material",
                         Component.translatable("material.simlife." + s.blocked),
-                        Component.translatable("building.simlife." + s.type)).withStyle(ChatFormatting.GOLD));
+                        Ids.building(s.type)).withStyle(ChatFormatting.GOLD));
             }
             if (done) {
                 it.remove();
@@ -1118,18 +1184,26 @@ public final class SimManager {
         return s.placed >= bp.blocks.size();
     }
 
+    private static void spawnResident(MinecraftServer server, SimData d, SimData.Site s) {
+        int f = frontDist(s.type);
+        int hx = s.lx + s.ox * f, hz = s.lz + s.oz * f;
+        String name = NAMES[Math.floorMod(d.townBuildings * 7 + s.lx, NAMES.length)];
+        String skin = SKINS[Math.floorMod(d.townBuildings * 5 + s.lz, SKINS.length)];
+        UUID cid = summonCitizen(server, hx, s.y, hz, name, "none", skin);
+        SimData.Citizen cz = new SimData.Citizen();
+        cz.uuid = cid.toString();
+        cz.name = name;
+        cz.hx = hx;
+        cz.hz = hz;
+        d.citizens.add(cz);
+    }
+
     private static void completeSite(MinecraftServer server, ServerPlayer p, ServerLevel level, SimData d, SimData.Site s) {
         int px = -s.oz, pz = s.ox;
-        boolean hall = s.type.equals("hall");
-        int ext = hall ? 5 : 4;
+        int ext = padExt(s.type);
         for (int i = -ext; i <= ext; i++)
             for (int[] e : new int[][]{{i, -ext}, {i, ext}, {-ext, i}, {ext, i}}) pathAt(level, s.lx + e[0], s.lz + e[1], s.y);
-        if (hall) {
-            pathAt(level, s.lx + s.ox * 4, s.lz + s.oz * 4, s.y);
-            pathAt(level, s.lx + s.ox * 5, s.lz + s.oz * 5, s.y);
-        } else {
-            pathAt(level, s.lx + s.ox * 3, s.lz + s.oz * 3, s.y);
-        }
+        for (int k = frontDist(s.type); k <= ext; k++) pathAt(level, s.lx + s.ox * k, s.lz + s.oz * k, s.y);
 
         d.townBuildings++;
         switch (s.type) {
@@ -1140,29 +1214,38 @@ public final class SimManager {
                 summonCitizen(server, s.lx, s.y, s.lz, "Clerk", "clerk", "steve");
                 p.sendSystemMessage(Component.translatable("message.simlife.hall_built").withStyle(ChatFormatting.GOLD));
             }
-            case "house", "stonehouse" -> {
-                int hx = s.lx + s.ox * 3, hz = s.lz + s.oz * 3;
-                String name = NAMES[Math.floorMod(d.townBuildings * 7 + s.lx, NAMES.length)];
-                String skin = SKINS[Math.floorMod(d.townBuildings * 5 + s.lz, SKINS.length)];
-                UUID cid = summonCitizen(server, hx, s.y, hz, name, "none", skin);
-                SimData.Citizen cz = new SimData.Citizen();
-                cz.uuid = cid.toString();
-                cz.name = name;
-                cz.hx = hx;
-                cz.hz = hz;
-                d.citizens.add(cz);
-            }
+            case "house", "stonehouse" -> spawnResident(server, d, s);
             default -> {
-                for (SimData.Citizen c : d.citizens) {
-                    if (c.job.isEmpty()) {
-                        assignJob(server, c, s.type, s.lx + px * 3 + s.ox * 2, s.lz + pz * 3 + s.oz * 2);
-                        break;
+                if (s.type.indexOf(':') >= 0) {                       // здание из другого мода
+                    BuildingDef def = SimLifeRegistry.building(s.type);
+                    if (def != null && def.kind() == BuildingDef.Kind.HOUSE) {
+                        spawnResident(server, d, s);
+                    } else if (def != null && def.kind() == BuildingDef.Kind.WORKPLACE && def.profession() != null) {
+                        for (SimData.Citizen c : d.citizens) {
+                            if (c.job.isEmpty()) {
+                                int f = frontDist(s.type);
+                                assignJob(server, c, def.profession(), s.lx + s.ox * f, s.lz + s.oz * f);
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    for (SimData.Citizen c : d.citizens) {
+                        if (c.job.isEmpty()) {
+                            assignJob(server, c, s.type, s.lx + px * 3 + s.ox * 2, s.lz + pz * 3 + s.oz * 2);
+                            break;
+                        }
                     }
                 }
             }
         }
+        try {
+            SimLifeEvents.BUILDING_COMPLETED.invoker().onCompleted(p, s.type, new BlockPos(s.lx, s.y, s.lz));
+        } catch (Throwable t) {
+            SimLife.LOGGER.error("SimLife API: ошибка в обработчике BUILDING_COMPLETED", t);
+        }
         p.sendSystemMessage(Component.translatable("message.simlife.town_built",
-                Component.translatable("building.simlife." + s.type), d.townName, d.townBuildings).withStyle(ChatFormatting.AQUA));
+                Ids.building(s.type), d.townName, d.townBuildings).withStyle(ChatFormatting.AQUA));
         save();
     }
 
@@ -1393,7 +1476,10 @@ public final class SimManager {
         if (Math.abs(gy - (base - 1)) > 2) return;
         BlockPos pos = new BlockPos(x, gy, z);
         if (level.getBlockState(pos).is(BlockTags.DIRT)) {
-            level.setBlock(pos, Blocks.DIRT_PATH.defaultBlockState(), 3);
+            String road = Decor.road();                              // дорога: ванильная тропинка или блок из мода
+            MinecraftServer srv = level.getServer();
+            if (road.equals("minecraft:dirt_path") || srv == null) level.setBlock(pos, Blocks.DIRT_PATH.defaultBlockState(), 3);
+            else put(srv, x, gy, z, road);
         }
     }
 }

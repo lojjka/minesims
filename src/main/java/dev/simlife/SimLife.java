@@ -1,6 +1,9 @@
 package dev.simlife;
 
+import dev.simlife.api.SimLifeEntrypoint;
+import dev.simlife.api.SimLifeRegistry;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -52,6 +55,7 @@ public class SimLife implements ModInitializer {
 
         // --- жизненный цикл ---
         ServerLifecycleEvents.SERVER_STARTED.register(SimManager::load);
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> Decor.reload());
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> SimManager.save());
         ServerTickEvents.END_SERVER_TICK.register(SimManager::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> SimManager.onJoin(handler.getPlayer()));
@@ -63,7 +67,7 @@ public class SimLife implements ModInitializer {
             if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
             SimData d = SimManager.get(sp.getUUID());
             if (!d.created) return InteractionResult.PASS;
-            if (sp.getMainHandItem().is(Items.COMPASS)) {                 // Build Tool: меню, призрак, постановка
+            if (SimManager.isBuildTool(sp.getMainHandItem())) {                 // Build Tool: меню, призрак, постановка
                 SimManager.useBuildTool(sp, d, hit.getBlockPos());
                 return InteractionResult.SUCCESS;
             }
@@ -136,7 +140,7 @@ public class SimLife implements ModInitializer {
                             return 1;
                         }))
                         .then(Commands.literal("tool").executes(ctx -> {
-                            SimManager.giveTool(ctx.getSource().getPlayerOrException());
+                            SimManager.showToolRecipe(ctx.getSource().getPlayerOrException());
                             return 1;
                         }))
                         .then(Commands.literal("cancel").executes(ctx -> {
@@ -187,6 +191,17 @@ public class SimLife implements ModInitializer {
                             }
                             return 1;
                         }))));
+
+        // --- API: моды регистрируют здания, профессии и материалы ---
+        for (var ep : FabricLoader.getInstance().getEntrypointContainers("simlife", SimLifeEntrypoint.class)) {
+            String modId = ep.getProvider().getMetadata().getId();
+            try {
+                ep.getEntrypoint().register(SimLifeRegistry.INSTANCE);
+                LOGGER.info("SimLife API: подключён мод {}", modId);
+            } catch (Throwable t) {
+                LOGGER.error("SimLife API: мод {} упал при регистрации", modId, t);
+            }
+        }
 
         LOGGER.info("SimLife загружен");
     }

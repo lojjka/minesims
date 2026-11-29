@@ -1,5 +1,6 @@
 package dev.simlife.client;
 
+import dev.simlife.Ids;
 import dev.simlife.SimData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
@@ -67,7 +68,7 @@ public final class SimHud {
             if (!ClientSim.build.isEmpty()) {                 // идёт стройка: что, сколько готово, чего не хватает
                 String[] bi = ClientSim.build.split("\\|", -1);
                 MutableComponent line = Component.translatable("hud.simlife.build",
-                        Component.translatable("building.simlife." + bi[0]), bi.length > 1 ? bi[1] : "0");
+                        Ids.building(bi[0]), bi.length > 1 ? bi[1] : "0");
                 boolean blocked = bi.length > 2 && !bi[2].isEmpty();
                 if (blocked) line.append(Component.translatable("hud.simlife.needs",
                         Component.translatable("material.simlife." + bi[2])));

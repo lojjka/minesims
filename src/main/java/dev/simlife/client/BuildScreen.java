@@ -1,5 +1,6 @@
 package dev.simlife.client;
 
+import dev.simlife.Ids;
 import dev.simlife.Net;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -17,7 +18,7 @@ public class BuildScreen extends Screen {
     public BuildScreen(String data) {
         super(Component.translatable("screen.simlife.build"));
         for (String e : data.split(";")) {
-            if (!e.isEmpty()) items.add(e.split(":"));
+            if (!e.isEmpty()) items.add(e.split("\\|"));
         }
     }
 
@@ -29,7 +30,7 @@ public class BuildScreen extends Screen {
             String[] it = items.get(i);
             final String id = it[0];
             Component label = Component.translatable("screen.simlife.build_item",
-                    Component.translatable("building.simlife." + id), it[1], it[2]);
+                    Ids.building(id), it[1], it[2]);
             addRenderableWidget(Button.builder(label, b -> {
                 ClientPlayNetworking.send(new Net.SelectBuild(id));
                 onClose();
