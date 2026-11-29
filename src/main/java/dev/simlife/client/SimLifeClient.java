@@ -27,6 +27,9 @@ public class SimLifeClient implements ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(Net.OpenBuildMenu.TYPE,
+                (payload, ctx) -> ctx.client().gui.setScreen(new BuildScreen(payload.data())));
+
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath(SimLife.MOD_ID, "needs"), SimHud::render);
 

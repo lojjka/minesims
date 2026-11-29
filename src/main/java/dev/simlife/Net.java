@@ -16,7 +16,8 @@ public final class Net {
     // ---------- S2C: состояние Сима (раз в секунду) ----------
     public record State(boolean created, String name, int color, int aspiration, int trait1, int trait2,
                         float hunger, float energy, float hygiene, float fun, float social, float bladder,
-                        int mood, String town, int buildings, int treasury, int title, int taxRate) implements CustomPacketPayload {
+                        int mood, String town, int buildings, int treasury, int title, int taxRate,
+                        int wood, int stone, int food, int citizens, int employed, int happiness, String build) implements CustomPacketPayload {
         public static final Type<State> TYPE = new Type<>(id("state"));
         public static final StreamCodec<FriendlyByteBuf, State> CODEC = CustomPacketPayload.codec(State::write, State::read);
 
@@ -28,13 +29,18 @@ public final class Net {
             b.writeVarInt(mood);
             b.writeUtf(town, 48); b.writeVarInt(buildings); b.writeVarInt(treasury);
             b.writeVarInt(title + 1); b.writeVarInt(taxRate);
+            b.writeVarInt(wood); b.writeVarInt(stone); b.writeVarInt(food);
+            b.writeVarInt(citizens); b.writeVarInt(employed); b.writeVarInt(happiness);
+            b.writeUtf(build, 64);
         }
 
         static State read(FriendlyByteBuf b) {
             return new State(b.readBoolean(), b.readUtf(32),
                     b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(),
                     b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat(), b.readFloat(),
-                    b.readVarInt(), b.readUtf(48), b.readVarInt(), b.readVarInt(), b.readVarInt() - 1, b.readVarInt());
+                    b.readVarInt(), b.readUtf(48), b.readVarInt(), b.readVarInt(), b.readVarInt() - 1, b.readVarInt(),
+                    b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(),
+                    b.readUtf(64));
         }
 
         @Override public Type<State> type() { return TYPE; }
@@ -66,16 +72,19 @@ public final class Net {
     }
 
     // ---------- S2C: открыть диалог ----------
-    public record OpenDialogue(int entityId, String typeKey, String customName, int relation) implements CustomPacketPayload {
+    public record OpenDialogue(int entityId, String typeKey, String customName, int relation,
+                               String job, int level, String status) implements CustomPacketPayload {
         public static final Type<OpenDialogue> TYPE = new Type<>(id("open_dialogue"));
         public static final StreamCodec<FriendlyByteBuf, OpenDialogue> CODEC = CustomPacketPayload.codec(OpenDialogue::write, OpenDialogue::read);
 
         void write(FriendlyByteBuf b) {
             b.writeVarInt(entityId); b.writeUtf(typeKey, 128); b.writeUtf(customName, 64); b.writeVarInt(relation + 100);
+            b.writeUtf(job, 24); b.writeVarInt(level); b.writeUtf(status, 24);
         }
 
         static OpenDialogue read(FriendlyByteBuf b) {
-            return new OpenDialogue(b.readVarInt(), b.readUtf(128), b.readUtf(64), b.readVarInt() - 100);
+            return new OpenDialogue(b.readVarInt(), b.readUtf(128), b.readUtf(64), b.readVarInt() - 100,
+                    b.readUtf(24), b.readVarInt(), b.readUtf(24));
         }
 
         @Override public Type<OpenDialogue> type() { return TYPE; }
@@ -108,5 +117,27 @@ public final class Net {
         }
 
         @Override public Type<DialogueReply> type() { return TYPE; }
+    }
+
+    // ---------- S2C: меню строительства ("тип:дерево:камень;...") ----------
+    public record OpenBuildMenu(String data) implements CustomPacketPayload {
+        public static final Type<OpenBuildMenu> TYPE = new Type<>(id("open_build_menu"));
+        public static final StreamCodec<FriendlyByteBuf, OpenBuildMenu> CODEC = CustomPacketPayload.codec(OpenBuildMenu::write, OpenBuildMenu::read);
+
+        void write(FriendlyByteBuf b) { b.writeUtf(data, 1024); }
+        static OpenBuildMenu read(FriendlyByteBuf b) { return new OpenBuildMenu(b.readUtf(1024)); }
+
+        @Override public Type<OpenBuildMenu> type() { return TYPE; }
+    }
+
+    // ---------- C2S: выбрано здание ----------
+    public record SelectBuild(String buildType) implements CustomPacketPayload {
+        public static final Type<SelectBuild> TYPE = new Type<>(id("select_build"));
+        public static final StreamCodec<FriendlyByteBuf, SelectBuild> CODEC = CustomPacketPayload.codec(SelectBuild::write, SelectBuild::read);
+
+        void write(FriendlyByteBuf b) { b.writeUtf(buildType, 32); }
+        static SelectBuild read(FriendlyByteBuf b) { return new SelectBuild(b.readUtf(32)); }
+
+        @Override public Type<SelectBuild> type() { return TYPE; }
     }
 }

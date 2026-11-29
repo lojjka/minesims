@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -37,11 +38,15 @@ public class SimLife implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Net.OpenCreation.TYPE, Net.OpenCreation.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Net.OpenDialogue.TYPE, Net.OpenDialogue.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Net.DialogueReply.TYPE, Net.DialogueReply.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Net.OpenBuildMenu.TYPE, Net.OpenBuildMenu.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Net.SelectBuild.TYPE, Net.SelectBuild.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Net.Create.TYPE, Net.Create.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Net.DialogueChoice.TYPE, Net.DialogueChoice.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(Net.Create.TYPE,
                 (payload, ctx) -> SimManager.create(ctx.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(Net.SelectBuild.TYPE,
+                (payload, ctx) -> SimManager.selectBuild(ctx.player(), payload.buildType()));
         ServerPlayNetworking.registerGlobalReceiver(Net.DialogueChoice.TYPE,
                 (payload, ctx) -> SimManager.handleChoice(ctx.player(), payload));
 
@@ -58,6 +63,10 @@ public class SimLife implements ModInitializer {
             if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
             SimData d = SimManager.get(sp.getUUID());
             if (!d.created) return InteractionResult.PASS;
+            if (sp.getMainHandItem().is(Items.COMPASS)) {                 // Build Tool: меню, призрак, постановка
+                SimManager.useBuildTool(sp, d, hit.getBlockPos());
+                return InteractionResult.SUCCESS;
+            }
             if (sp.getMainHandItem().is(ItemTags.SIGNS) || sp.getMainHandItem().is(ItemTags.HANGING_SIGNS)) {
                 // табличка в руке: если из этого получится дом — он станет домом Сима
                 SimManager.queueClaim(sp, hit.getBlockPos(), hit.getBlockPos().relative(hit.getDirection()));
@@ -122,6 +131,25 @@ public class SimLife implements ModInitializer {
                             p.sendSystemMessage(Component.translatable("message.simlife.home_reset"));
                             return 1;
                         })))
+                        .then(Commands.literal("build").executes(ctx -> {
+                            SimManager.openBuildMenu(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(Commands.literal("tool").executes(ctx -> {
+                            SimManager.giveTool(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(Commands.literal("cancel").executes(ctx -> {
+                            SimManager.cancelBuild(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(Commands.literal("autogrow").executes(ctx -> {
+                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                            SimData d = SimManager.get(p.getUUID());
+                            d.autoGrow = !d.autoGrow;
+                            p.sendSystemMessage(Component.translatable(d.autoGrow ? "message.simlife.autogrow_on" : "message.simlife.autogrow_off"));
+                            return 1;
+                        }))
                         .then(Commands.literal("tax").executes(ctx -> {
                             ServerPlayer p = ctx.getSource().getPlayerOrException();
                             SimManager.collectTaxes(p, SimManager.get(p.getUUID()));

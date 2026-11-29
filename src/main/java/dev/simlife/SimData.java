@@ -31,6 +31,10 @@ public class SimData {
     public int hallX, hallY, hallZ;      // позиция колокола
     public int hallFX, hallFZ;           // площадь перед ратушей
     public int treasury;
+    // Ресурсы города (как в MineColonies, но проще), план стройки и счастье
+    public int wood = 30, stone = 0, food = 20;
+    public int planIdx;
+    public int happiness = 60;
     public int taxRate = 1;
     public int titleSeen = -1;
     public java.util.List<int[]> spots = new java.util.ArrayList<>();   // центры участков (куда ходят жители)
@@ -39,9 +43,29 @@ public class SimData {
     /** Жители-«игроки» (манекены): UUID и точка у их двери. */
     public static class Citizen {
         public String uuid;
-        public int hx, hz;
+        public String name = "";
+        public int hx, hz;                 // точка у двери дома
+        public String job = "";            // "", farm, lumber, mine, builder
+        public int wx, wz;                 // место работы
+        public int level = 1;
+        public int xp;
     }
     public java.util.List<Citizen> citizens = new java.util.ArrayList<>();
+
+    /** Стройплощадка: чертёж восстанавливается по параметрам, прогресс — счётчик поставленных блоков. */
+    public static class Site {
+        public String type = "house";
+        public int lx, lz, y, ox, oz, variant;
+        public int placed, total, woodUsed, stoneUsed;
+        public boolean terraformed;
+        public String worker = "";
+        public transient String blocked = "";
+        public transient long msgAt;
+        public transient Blueprint bp;
+    }
+    public java.util.List<Site> sites = new java.util.ArrayList<>();
+    public boolean autoGrow = false;
+    public transient String pending = "";
 
     /** Отношения с NPC: UUID жителя -> от -100 до 100. */
     public Map<String, Integer> relations = new HashMap<>();

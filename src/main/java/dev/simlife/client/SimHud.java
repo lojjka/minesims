@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 /** Панель статусов слева снизу: потребности, настроение, титул и город. */
 public final class SimHud {
@@ -23,7 +24,7 @@ public final class SimHud {
         boolean town = ClientSim.title >= 0;
         int colW = 100, labelW = 44, barW = 50, barH = 6, row = 12;
         int panelW = colW * 2 + 4;
-        int headH = 24, needsH = 3 * row, townH = town ? 24 : 0;
+        int headH = 24, needsH = 3 * row, townH = town ? 46 + (ClientSim.build.isEmpty() ? 0 : 11) : 0;
         int panelH = headH + needsH + townH + 2;
 
         int x = 8;
@@ -59,6 +60,19 @@ public final class SimHud {
             g.text(font, Component.literal(ClientSim.town), x, ty, 0xFFFFD34D);
             g.text(font, Component.translatable("hud.simlife.town", ClientSim.buildings, ClientSim.treasury, ClientSim.taxRate),
                     x, ty + 11, 0xFFBBBBBB);
+            g.text(font, Component.translatable("hud.simlife.res", ClientSim.wood, ClientSim.stone, ClientSim.food),
+                    x, ty + 22, 0xFFBBBBBB);
+            g.text(font, Component.translatable("hud.simlife.people", ClientSim.citizens, ClientSim.employed, ClientSim.happiness),
+                    x, ty + 33, 0xFFBBBBBB);
+            if (!ClientSim.build.isEmpty()) {                 // идёт стройка: что, сколько готово, чего не хватает
+                String[] bi = ClientSim.build.split("\\|", -1);
+                MutableComponent line = Component.translatable("hud.simlife.build",
+                        Component.translatable("building.simlife." + bi[0]), bi.length > 1 ? bi[1] : "0");
+                boolean blocked = bi.length > 2 && !bi[2].isEmpty();
+                if (blocked) line.append(Component.translatable("hud.simlife.needs",
+                        Component.translatable("material.simlife." + bi[2])));
+                g.text(font, line, x, ty + 44, blocked ? 0xFFFFAA55 : 0xFF99EE77);
+            }
         }
     }
 }

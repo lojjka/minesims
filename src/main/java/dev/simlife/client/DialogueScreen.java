@@ -16,6 +16,9 @@ public class DialogueScreen extends Screen {
     public final int entityId;
     private final String typeKey;
     private final String customName;
+    private final String job;
+    private final int level;
+    private final String status;
     private int relation;
     private int lastDelta;
     private Component reply = Component.translatable("dialogue.simlife.greeting");
@@ -25,6 +28,9 @@ public class DialogueScreen extends Screen {
         this.entityId = o.entityId();
         this.typeKey = o.typeKey();
         this.customName = o.customName();
+        this.job = o.job();
+        this.level = o.level();
+        this.status = o.status();
         this.relation = o.relation();
     }
 
@@ -78,9 +84,17 @@ public class DialogueScreen extends Screen {
                     cx, barY + 10, lastDelta > 0 ? 0xFF55FF88 : 0xFFFF5555);
         }
 
+        // Профессия, уровень и чем занят
+        if (!job.isEmpty()) {
+            Component info = Component.translatable("profession.simlife." + job)
+                    .append(" · ").append(Component.translatable("dialogue.simlife.level", level))
+                    .append(" · ").append(Component.translatable("status.simlife." + (status.isEmpty() ? "idle" : status)));
+            g.centeredText(font, info, cx, top + 48, 0xFFAAAAAA);
+        }
+
         // Реплика собеседника
         List<FormattedCharSequence> lines = font.split(reply, 280);
-        int ty = top + 60;
+        int ty = top + 64;
         for (FormattedCharSequence line : lines) {
             g.text(font, line, cx - 140, ty, 0xFFFFFFFF);
             ty += 11;
