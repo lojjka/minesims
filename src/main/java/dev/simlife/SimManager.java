@@ -698,12 +698,17 @@ public final class SimManager {
                 }
             } else {
                 STATUS.put(c.uuid, "working");
-                if (!walking && e instanceof LivingEntity le) {
-                    le.swing(InteractionHand.MAIN_HAND);
+                if (!walking) {
+                    workFx(server, e);
                     produce(p, d, c);
                 }
             }
         }
+    }
+
+    /** Видимый признак работы: искры у жителя (взмах руки в 26.3 требует новых параметров). */
+    private static void workFx(MinecraftServer server, Entity e) {
+        cmd(server, "particle minecraft:crit " + e.getX() + " " + (e.getY() + 1.2) + " " + e.getZ() + " 0.3 0.2 0.3 0.1 4 normal");
     }
 
     private static int[] wanderTarget(SimData d, SimData.Citizen c) {
@@ -1063,7 +1068,7 @@ public final class SimManager {
                         c.level = Math.min(10, 1 + c.xp / 8);
                     }
                 }
-                if (e instanceof LivingEntity le) le.swing(InteractionHand.MAIN_HAND);
+                workFx(server, e);
             }
             boolean done = buildStep(server, d, s, rate);
 
